@@ -6,7 +6,8 @@ import type { NormalizedScore, ViewState } from './model/normalized';
 import { DEFAULT_VIEW } from './model/normalized';
 import { measureAt, renderFrame } from './engine/renderFrame';
 import { maxFretOf } from './model/score';
-import { detectPreset, presetFor, retuneScore, type InstrumentPreset } from './model/instruments';
+import { detectPreset, presetFor, retuneScore, type InstrumentPreset, type OutOfRange } from './model/instruments';
+import { Segmented } from './ui/Controls';
 import { letterOf } from './model/notes';
 import { Dropzone } from './ui/Dropzone';
 import { FretboardCanvas, TabStripCanvas } from './ui/Canvases';
@@ -32,6 +33,7 @@ export default function App() {
   const [instrument, setInstrument] = useState<InstrumentPreset['id'] | 'custom'>('guitar');
   const [view, setView] = useState<ViewState>(DEFAULT_VIEW);
   const [scoreMode, setScoreMode] = useState<ScoreMode>('both');
+  const [outOfRange, setOutOfRange] = useState<OutOfRange>('octave');
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState<string>('');
   const [soundStatus, setSoundStatus] = useState<string>('');
@@ -41,9 +43,9 @@ export default function App() {
   // The score shown is the imported score, re-fingered for the chosen string set.
   const retuned = useMemo(() => {
     if (!score) return null;
-    if (instrument === 'custom') return { score, dropped: 0 };
-    return retuneScore(score, presetFor(instrument).tuning, FINGER_LIMIT);
-  }, [score, instrument]);
+    if (instrument === 'custom') return { score, dropped: 0, shifted: 0 };
+    return retuneScore(score, presetFor(instrument).tuning, FINGER_LIMIT, outOfRange);
+  }, [score, instrument, outOfRange]);
   const shown = retuned?.score ?? null;
   const nFrets = shown ? Math.max(1, maxFretOf(shown)) : 1;
 
@@ -194,6 +196,15 @@ export default function App() {
         {shown && (
           <>
             <InstrumentPicker value={instrument} onChange={setInstrument} />
+            <Segmented
+              label="Out of range"
+              value={outOfRange}
+              options={[
+                { value: 'octave', label: 'Octave shift' },
+                { value: 'drop', label: 'Leave out' },
+              ]}
+              onChange={setOutOfRange}
+            />
             <span className="rounded-md bg-neutral-900 px-2 py-1 font-mono text-xs text-neutral-300" title="Tuning, string 1 first">
               {instrument === 'custom' ? 'Custom tuning' : tuningLabel}
             </span>
@@ -274,6 +285,11 @@ export default function App() {
                 </div>
                 <Upcoming score={shown} clock={clock} view={view} />
                 <div className="mt-auto text-xs text-neutral-500">{soundStatus}</div>
+                {retuned && retuned.shifted > 0 && (
+                  <div className="text-xs text-amber-300">
+                    {retuned.shifted} notes moved by octaves to fit this string set. Sound stays as the original recording.
+                  </div>
+                )}
                 {retuned && retuned.dropped > 0 && (
                   <div className="text-xs text-amber-300">
                     {retuned.dropped} notes are out of range for this string set and are left out.

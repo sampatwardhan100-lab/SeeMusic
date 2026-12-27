@@ -52,8 +52,11 @@ describe('re-fingering', () => {
       durationMs: 1000,
     } as unknown as NormalizedScore;
     const out = retuneScore(score, PRESETS[1].tuning, 24);
-    expect(out.dropped).toBe(1);
+    expect(out.dropped).toBe(0);
+    expect(out.shifted).toBe(1);
+    const left = retuneScore(score, PRESETS[1].tuning, 24, 'drop');
+    expect(left.dropped).toBe(1);
     expect(out.score.tuning).toEqual(PRESETS[1].tuning);
-    expect(out.score.events).toHaveLength(1);
+    expect(out.score.events).toHaveLength(2);
   });
 });

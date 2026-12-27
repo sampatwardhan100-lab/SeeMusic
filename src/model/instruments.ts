@@ -45,26 +45,48 @@ export function refinger(event: NoteEvent, tuning: number[], maxFret: number): {
   return best ? { string: best.string, fret: best.fret } : null;
 }
 
-export function refingerAll(events: NoteEvent[], tuning: number[], maxFret: number): { events: NoteEvent[]; dropped: number } {
+// 'octave': a note the set cannot reach is moved by whole octaves until it fits.
+// 'drop': the note is left out and counted.
+export type OutOfRange = 'octave' | 'drop';
+
+export function refingerAll(
+  events: NoteEvent[],
+  tuning: number[],
+  maxFret: number,
+  mode: OutOfRange = 'octave'
+): { events: NoteEvent[]; dropped: number; shifted: number } {
   let dropped = 0;
+  let shifted = 0;
   const out: NoteEvent[] = [];
   for (const e of events) {
-    const pos = refinger(e, tuning, maxFret);
+    let pos = refinger(e, tuning, maxFret);
+    let midi = e.midiNote;
+    if (!pos && mode === 'octave') {
+      for (const shift of [-12, 12, -24, 24, -36, 36]) {
+        pos = refinger({ ...e, midiNote: e.midiNote + shift }, tuning, maxFret);
+        if (pos) {
+          midi = e.midiNote + shift;
+          shifted += 1;
+          break;
+        }
+      }
+    }
     if (!pos) {
       dropped += 1;
       continue;
     }
-    out.push({ ...e, string: pos.string, fret: pos.fret });
+    out.push({ ...e, midiNote: midi, string: pos.string, fret: pos.fret });
   }
-  return { events: out, dropped };
+  return { events: out, dropped, shifted };
 }
 
 // A copy of the score re-fingered for another string set. Pitches, timing and chords are unchanged.
 export function retuneScore(
   score: import('./normalized').NormalizedScore,
   tuning: number[],
-  maxFret: number
-): { score: import('./normalized').NormalizedScore; dropped: number } {
-  const { events, dropped } = refingerAll(score.events, tuning, maxFret);
-  return { score: { ...score, tuning: [...tuning], events }, dropped };
+  maxFret: number,
+  mode: OutOfRange = 'octave'
+): { score: import('./normalized').NormalizedScore; dropped: number; shifted: number } {
+  const { events, dropped, shifted } = refingerAll(score.events, tuning, maxFret, mode);
+  return { score: { ...score, tuning: [...tuning], events }, dropped, shifted };
 }
