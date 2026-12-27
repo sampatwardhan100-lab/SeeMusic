@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { buildGeometry, fretPosition } from '../src/render/fretboard/geometry';
 
-const base = { width: 1200, height: 600, nStrings: 6, nFrets: 22 };
+const base = { width: 1200, height: 600, nStrings: 6, fretEnd: 22 };
+const plain = { nutRight: false, stringOneBottom: false };
 const dist = (a: { x: number; y: number }, b: { x: number; y: number }) => Math.hypot(a.x - b.x, a.y - b.y);
 
 describe('equal-temperament fret spacing', () => {
@@ -14,7 +15,7 @@ describe('equal-temperament fret spacing', () => {
 });
 
 describe('horizontal orientation', () => {
-  const g = buildGeometry({ ...base, mode: 'horizontal', mirrored: false });
+  const g = buildGeometry({ ...base, mode: 'horizontal', ...plain });
   it('nut on the left, far end on the right', () => {
     expect(g.project(1, 0).x).toBeLessThan(g.project(1, 22).x);
   });
@@ -27,7 +28,7 @@ describe('horizontal orientation', () => {
 });
 
 describe('vertical orientation', () => {
-  const g = buildGeometry({ ...base, mode: 'vertical', mirrored: false });
+  const g = buildGeometry({ ...base, mode: 'vertical', ...plain });
   it('nut at the top, far end at the bottom', () => {
     expect(g.project(1, 0).y).toBeLessThan(g.project(1, 22).y);
   });
@@ -37,7 +38,7 @@ describe('vertical orientation', () => {
 });
 
 describe('perspective orientation', () => {
-  const g = buildGeometry({ ...base, mode: 'perspective', mirrored: false });
+  const g = buildGeometry({ ...base, mode: 'perspective', ...plain });
   it('keeps every board corner inside the canvas', () => {
     for (const p of g.board) {
       expect(p.x).toBeGreaterThanOrEqual(0);
@@ -56,10 +57,26 @@ describe('perspective orientation', () => {
     const b = dist(g.project(1, 13), g.project(1, 12));
     expect(a).toBeGreaterThan(b);
   });
-  it('mirrored view puts the nut on the opposite side', () => {
-    const m = buildGeometry({ ...base, mode: 'perspective', mirrored: true });
+  it('nut on the right moves the nut to the far side in 3D', () => {
+    const m = buildGeometry({ ...base, mode: 'perspective', ...plain, nutRight: true });
     const nutY = g.project(1, 0).y;
     const mirNutY = m.project(1, 0).y;
     expect(Math.sign(mirNutY - base.height / 2)).not.toBe(Math.sign(nutY - base.height / 2));
+  });
+});
+
+describe('switches', () => {
+  it('nut on the right flips the horizontal neck', () => {
+    const g = buildGeometry({ ...base, mode: 'horizontal', ...plain, nutRight: true });
+    expect(g.project(1, 0).x).toBeGreaterThan(g.project(1, 22).x);
+  });
+  it('string 1 at the bottom flips the strings', () => {
+    const g = buildGeometry({ ...base, mode: 'horizontal', ...plain, stringOneBottom: true });
+    expect(g.project(1, 5).y).toBeGreaterThan(g.project(6, 5).y);
+  });
+  it('a window starting above fret 0 has no nut', () => {
+    const g = buildGeometry({ ...base, mode: 'horizontal', ...plain, fretStart: 5, fretEnd: 13 });
+    expect(g.hasNut).toBe(false);
+    expect(g.project(1, 5).x).toBeLessThan(g.project(1, 13).x);
   });
 });

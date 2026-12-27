@@ -50,7 +50,7 @@ describe('fretboard painter', () => {
         const view: ViewState = { ...DEFAULT_VIEW, style, orientation };
         const { ctx, calls } = recordingContext();
         const frame = renderFrame(score, view, 500);
-        expect(() => drawFretboard(ctx, frame, { view, tuning: score.tuning, maxFret: 12 }, 1200, 700)).not.toThrow();
+        expect(() => drawFretboard(ctx, frame, { view, tuning: score.tuning, win: { start: 0, end: 12 }, nFrets: 12 }, 1200, 700)).not.toThrow();
         expect(calls).toContain('stroke');
         expect(calls).toContain('arc');
       });

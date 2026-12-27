@@ -2,16 +2,13 @@ import { useEffect, useRef } from 'react';
 import type { Clock } from '../engine/clock';
 import { renderFrame } from '../engine/renderFrame';
 import type { NormalizedScore, ViewState } from '../model/normalized';
-import { maxFretOf } from '../model/score';
 import { drawFretboard } from '../render/drawFretboard';
 import { drawTabStrip } from '../render/drawTabStrip';
+import { stepEase, targetWindow, type FretWindow } from '../render/fretWindow';
 
 // Each canvas runs its own animation-frame loop and reads the clock directly.
 // React does not re-render per frame.
-function useCanvas(
-  draw: (ctx: CanvasRenderingContext2D, w: number, h: number) => void,
-  deps: unknown[]
-) {
+function useCanvas(draw: (ctx: CanvasRenderingContext2D, w: number, h: number) => void, deps: unknown[]) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const boxRef = useRef<HTMLDivElement>(null);
   useEffect(() => {
@@ -50,22 +47,30 @@ function useCanvas(
   return { canvasRef, boxRef };
 }
 
+// The fret window glides toward its target each display frame. Zoom and pan animate
+// the same way, so a jump in the music never snaps the neck.
 export function FretboardCanvas({
   score,
   view,
   clock,
+  nFrets,
 }: {
   score: NormalizedScore;
   view: ViewState;
   clock: Clock;
+  nFrets: number;
 }) {
-  const maxFret = maxFretOf(score);
+  const win = useRef<FretWindow | null>(null);
   const { canvasRef, boxRef } = useCanvas(
     (ctx, w, h) => {
       const frame = renderFrame(score, view, clock.now());
-      drawFretboard(ctx, frame, { view, tuning: score.tuning, maxFret }, w, h);
+      const focus = [...frame.active, ...frame.ghosts.map((g) => g.event)].map((e) => e.fret);
+      if (!win.current) win.current = { start: 0, end: Math.min(view.visibleFrets, nFrets) };
+      const target = targetWindow(view, nFrets, focus, win.current);
+      win.current = stepEase(win.current, target);
+      drawFretboard(ctx, frame, { view, tuning: score.tuning, win: win.current, nFrets }, w, h);
     },
-    [score, view, clock, maxFret]
+    [score, view, clock, nFrets]
   );
   return (
     <div ref={boxRef} className="h-full w-full">
@@ -83,7 +88,7 @@ export function TabStripCanvas({ score, view, clock }: { score: NormalizedScore;
     [score, view, clock]
   );
   return (
-    <div ref={boxRef} className="h-24 w-full">
+    <div ref={boxRef} className="h-20 w-full">
       <canvas ref={canvasRef} aria-label="Tab strip" />
     </div>
   );

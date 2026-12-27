@@ -68,7 +68,11 @@ export interface NormalizedScore {
 export interface ViewState {
   orientation: 'landscape' | 'portrait' | 'perspective';
   style: 'wood' | 'flat';
-  perspective: 'player' | 'viewer'; // which side of the neck the player sits on
+  stringOneBottom: boolean; // string 1 at the bottom (horizontal) or on the right (vertical)
+  nutRight: boolean; // nut on the right (horizontal) or at the bottom (vertical)
+  visibleFrets: number; // size of the fret window; Infinity = the whole neck
+  follow: boolean; // true: the window follows the notes; false: the window stays where panFret puts it
+  panFret: number; // window start when not following
   labels: 'name' | 'interval' | 'fret';
   lookaheadMs: number;
   aspect: '16:9' | '9:16';
@@ -77,7 +81,11 @@ export interface ViewState {
 export const DEFAULT_VIEW: ViewState = {
   orientation: 'landscape',
   style: 'wood',
-  perspective: 'player',
+  stringOneBottom: false,
+  nutRight: false,
+  visibleFrets: 8,
+  follow: true,
+  panFret: 0,
   labels: 'fret',
   lookaheadMs: 600,
   aspect: '16:9',

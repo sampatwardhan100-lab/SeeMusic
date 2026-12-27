@@ -25,6 +25,9 @@ export class AudioBridge {
           enableCursor: true,
           enableAnimatedBeatCursor: true,
           enableUserInteraction: false,
+          // Notation scrolls inside its own panel, never the page.
+          scrollElement: '#seemusic-notation',
+          scrollMode: 'Continuous',
           soundFont: './soundfont/sonivox.sf2',
         },
       });

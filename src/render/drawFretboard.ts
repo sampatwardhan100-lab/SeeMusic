@@ -1,14 +1,24 @@
-// Draws the fretboard from a FrameModel. Reads only frame + view; never the clock.
+// Draws the fretboard from a FrameModel. Reads only frame + view + window; never the clock.
+// Every animation is a function of frame.tMs and each note's start time, so it stays
+// in step with the sound and replays exactly when the playhead is scrubbed.
 import type { ChordSpan, NoteEvent, ViewState } from '../model/normalized';
 import type { FrameModel } from '../engine/renderFrame';
 import { buildGeometry, OPEN_MARKER_FRET, type Geometry, type Pt, type Mode } from './fretboard/geometry';
+import type { FretWindow } from './fretWindow';
 import { letterOf } from '../model/notes';
 import { COLORS } from './theme';
+
+export const ANIM = {
+  attackMs: 260, // a note's head swells for this long after it is struck
+  rippleMs: 480, // a ring expands from a struck note
+  stringMs: 1100, // a plucked string keeps vibrating for this long
+};
 
 export interface DrawOptions {
   view: ViewState;
   tuning: number[];
-  maxFret: number;
+  win: FretWindow;
+  nFrets: number;
 }
 
 export function modeOf(view: ViewState): Mode {
@@ -24,17 +34,18 @@ export function drawFretboard(
   width: number,
   height: number
 ) {
-  const { view, tuning } = opts;
-  const nStrings = tuning.length;
-  const nFrets = Math.max(12, opts.maxFret);
+  const { view, tuning, win, nFrets } = opts;
   const geo = buildGeometry({
     width,
     height,
-    nStrings,
-    nFrets,
+    nStrings: tuning.length,
     mode: modeOf(view),
-    mirrored: view.perspective === 'viewer',
+    nutRight: view.nutRight,
+    stringOneBottom: view.stringOneBottom,
+    fretStart: win.start,
+    fretEnd: win.end,
   });
+  void nFrets;
   const wood = view.style === 'wood';
 
   ctx.save();
@@ -43,8 +54,9 @@ export function drawFretboard(
   paintBoard(ctx, geo, wood);
   paintFrets(ctx, geo, wood);
   paintInlays(ctx, geo, wood);
-  paintStrings(ctx, geo, wood);
-  paintOpenStrings(ctx, geo, tuning, view, wood);
+  paintFretNumbers(ctx, geo);
+  paintStrings(ctx, geo, wood, frame);
+  if (geo.hasNut) paintOpenStrings(ctx, geo, tuning, view, wood);
   paintGhosts(ctx, frame, geo, view);
   paintActive(ctx, frame, geo, view, wood);
   paintChord(ctx, frame.chord, width);
@@ -83,7 +95,7 @@ function paintBoard(ctx: CanvasRenderingContext2D, geo: Geometry, wood: boolean)
     g.addColorStop(1, COLORS.woodDark);
     ctx.fillStyle = g;
     ctx.fill();
-    // Grain: long, gently wavy lines along the neck, drawn with low alpha.
+    // Grain: long, gently wavy lines along the neck.
     ctx.save();
     ctx.clip();
     ctx.lineWidth = 1;
@@ -112,19 +124,20 @@ function paintBoard(ctx: CanvasRenderingContext2D, geo: Geometry, wood: boolean)
 }
 
 function paintFrets(ctx: CanvasRenderingContext2D, geo: Geometry, wood: boolean) {
-  for (let k = 0; k <= geo.nFrets; k++) {
+  if (geo.hasNut) {
+    const a = geo.project(1, 0);
+    const b = geo.project(geo.nStrings, 0);
+    ctx.lineCap = 'butt';
+    ctx.strokeStyle = wood ? COLORS.nut : COLORS.flatNut;
+    ctx.lineWidth = wood ? 6 : 4;
+    ctx.beginPath();
+    ctx.moveTo(a.x, a.y);
+    ctx.lineTo(b.x, b.y);
+    ctx.stroke();
+  }
+  for (let k = Math.max(1, Math.ceil(geo.fretStart)); k <= Math.floor(geo.fretEnd); k++) {
     const a = geo.project(1, k);
     const b = geo.project(geo.nStrings, k);
-    if (k === 0) {
-      ctx.lineCap = 'butt';
-      ctx.strokeStyle = wood ? COLORS.nut : COLORS.flatNut;
-      ctx.lineWidth = wood ? 6 : 4;
-      ctx.beginPath();
-      ctx.moveTo(a.x, a.y);
-      ctx.lineTo(b.x, b.y);
-      ctx.stroke();
-      continue;
-    }
     if (wood) {
       // Shadow line under each metal fret, then the bright wire.
       ctx.strokeStyle = COLORS.fretShadow;
@@ -146,6 +159,26 @@ function paintFrets(ctx: CanvasRenderingContext2D, geo: Geometry, wood: boolean)
   }
 }
 
+// Markers keep a near-constant size in 3D (the neck already foreshortens them), so they never balloon.
+function markScale(geo: Geometry, f: number): number {
+  if (geo.mode !== 'perspective') return 1;
+  return Math.min(1.1, Math.max(0.6, geo.scaleAt(f)));
+}
+
+function paintFretNumbers(ctx: CanvasRenderingContext2D, geo: Geometry) {
+  if (geo.mode === 'perspective') return; // numbers would sit on the foreshortened neck
+  ctx.font = '600 12px system-ui, sans-serif';
+  ctx.fillStyle = COLORS.muted;
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  for (let k = Math.max(1, Math.ceil(geo.fretStart)); k <= Math.floor(geo.fretEnd); k++) {
+    const mid = geo.project(1, k - 0.5);
+    // Numbers sit on the side away from string 1, so they never collide with the note markers.
+    const p = { x: mid.x - geo.upDir.x * 26, y: mid.y - geo.upDir.y * 26 };
+    ctx.fillText(String(k), p.x, p.y);
+  }
+}
+
 function paintInlays(ctx: CanvasRenderingContext2D, geo: Geometry, wood: boolean) {
   const mid = (geo.nStrings + 1) / 2;
   const single = [3, 5, 7, 9, 15, 17, 19, 21];
@@ -164,7 +197,7 @@ function paintInlays(ctx: CanvasRenderingContext2D, geo: Geometry, wood: boolean
     ctx.fill();
   };
   for (const f of [...single, ...double]) {
-    if (f > geo.nFrets) continue;
+    if (f < geo.fretStart || f > geo.fretEnd) continue;
     const at = f - 0.5; // midway between the frets on either side of the inlay
     const r = Math.max(3, 5.5 * geo.scaleAt(at));
     if (double.includes(f)) {
@@ -176,35 +209,49 @@ function paintInlays(ctx: CanvasRenderingContext2D, geo: Geometry, wood: boolean
   }
 }
 
-function paintStrings(ctx: CanvasRenderingContext2D, geo: Geometry, wood: boolean) {
+// How far a string is displaced right now, from the notes that just rang on it.
+function stringAmplitude(frame: FrameModel, s: number): number {
+  let amp = 0;
+  for (const e of frame.active) {
+    if (e.string !== s) continue;
+    const age = frame.tMs - e.startMs;
+    if (age < 0 || age > ANIM.stringMs) continue;
+    amp = Math.max(amp, 3.4 * Math.exp(-age / 260));
+  }
+  return amp;
+}
+
+function paintStrings(ctx: CanvasRenderingContext2D, geo: Geometry, wood: boolean, frame: FrameModel) {
+  const cross = geo.upDir;
+  const segs = 28;
   for (let s = 1; s <= geo.nStrings; s++) {
-    const a = geo.project(s, 0);
-    const b = geo.project(s, geo.nFrets);
+    const a = geo.project(s, geo.fretStart);
+    const b = geo.project(s, geo.fretEnd);
     const wound = s >= 4; // lower strings are wound on a core
     const width = (1.6 + (geo.nStrings - s) * 0.7) * (wood ? 1 : 0.85);
+    const amp = stringAmplitude(frame, s);
     ctx.lineCap = 'round';
-    if (wood) {
-      ctx.strokeStyle = wound ? COLORS.woundString : COLORS.string;
-      ctx.lineWidth = width;
+    ctx.strokeStyle = wood ? (wound ? COLORS.woundString : COLORS.string) : COLORS.flatString;
+    ctx.lineWidth = width;
+    ctx.beginPath();
+    for (let i = 0; i <= segs; i++) {
+      const t = i / segs;
+      const p = lerp(a, b, t);
+      // Standing-wave shape: zero at both ends, one bulge in the middle, swinging as it decays.
+      const bend = amp * Math.sin(Math.PI * t) * Math.cos(frame.tMs * 0.05 * (s + 2));
+      const x = p.x + cross.x * bend;
+      const y = p.y + cross.y * bend;
+      if (i === 0) ctx.moveTo(x, y);
+      else ctx.lineTo(x, y);
+    }
+    ctx.stroke();
+    if (wood && wound && amp < 0.2) {
+      // Thin highlight along the wound string, so it reads as metal.
+      ctx.strokeStyle = 'rgba(255, 245, 215, 0.45)';
+      ctx.lineWidth = Math.max(0.5, width * 0.3);
       ctx.beginPath();
-      ctx.moveTo(a.x, a.y);
-      ctx.lineTo(b.x, b.y);
-      ctx.stroke();
-      if (wound) {
-        // Thin highlight along the wound string, so it reads as metal.
-        ctx.strokeStyle = 'rgba(255, 245, 215, 0.45)';
-        ctx.lineWidth = Math.max(0.5, width * 0.3);
-        ctx.beginPath();
-        ctx.moveTo(a.x, a.y - width * 0.25);
-        ctx.lineTo(b.x, b.y - width * 0.25);
-        ctx.stroke();
-      }
-    } else {
-      ctx.strokeStyle = COLORS.flatString;
-      ctx.lineWidth = width;
-      ctx.beginPath();
-      ctx.moveTo(a.x, a.y);
-      ctx.lineTo(b.x, b.y);
+      ctx.moveTo(a.x + cross.x * -width * 0.25, a.y + cross.y * -width * 0.25);
+      ctx.lineTo(b.x + cross.x * -width * 0.25, b.y + cross.y * -width * 0.25);
       ctx.stroke();
     }
   }
@@ -223,18 +270,16 @@ function paintOpenStrings(
   for (let s = 1; s <= geo.nStrings; s++) {
     const p = geo.project(s, OPEN_MARKER_FRET);
     ctx.beginPath();
-    ctx.arc(p.x, p.y, 11 * clampScale(geo.scaleAt(0)), 0, Math.PI * 2);
+    ctx.arc(p.x, p.y, 11 * markScale(geo, 0), 0, Math.PI * 2);
     ctx.strokeStyle = wood ? 'rgba(239,231,208,0.55)' : COLORS.flatFret;
     ctx.lineWidth = 1.4;
     ctx.stroke();
-    if (view.labels !== 'interval') {
-      ctx.fillStyle = COLORS.muted;
-      ctx.fillText(letterOf(tuning[s - 1]), p.x, p.y);
-    }
+    ctx.fillStyle = COLORS.muted;
+    ctx.fillText(view.labels === 'interval' ? '' : letterOf(tuning[s - 1]), p.x, p.y);
   }
 }
 
-const clampScale = (v: number) => Math.min(1.6, Math.max(0.6, v));
+
 
 function labelFor(e: NoteEvent, view: ViewState, lowest: number | null): string {
   if (view.labels === 'fret') return String(e.fret);
@@ -248,8 +293,10 @@ function paintGhosts(ctx: CanvasRenderingContext2D, frame: FrameModel, geo: Geom
   for (const g of frame.ghosts) {
     const p = geo.project(g.event.string, g.event.fret);
     const t = 1 - g.msUntil / view.lookaheadMs; // 0 far away, 1 due now
+    // The ring breathes as the note approaches.
+    const breath = 1 + 0.08 * Math.sin(frame.tMs / 90 + g.event.startMs / 300);
     ctx.beginPath();
-    ctx.arc(p.x, p.y, (12 + t * 4) * clampScale(geo.scaleAt(g.event.fret)), 0, Math.PI * 2);
+    ctx.arc(p.x, p.y, (12 + t * 4) * breath * markScale(geo, g.event.fret), 0, Math.PI * 2);
     ctx.strokeStyle = COLORS.ghost;
     ctx.globalAlpha = 0.25 + 0.6 * t;
     ctx.lineWidth = 2;
@@ -267,20 +314,33 @@ function paintActive(
 ) {
   for (const e of frame.active) {
     const p = geo.project(e.string, e.fret);
-    const r = 16 * clampScale(geo.scaleAt(e.fret));
+    const age = frame.tMs - e.startMs;
+    const base = 16 * markScale(geo, e.fret);
+    // Strike: the head swells then settles, and a ring ripples outward.
+    const swell = 1 + 0.35 * Math.exp(-age / (ANIM.attackMs / 3));
+    if (age >= 0 && age < ANIM.rippleMs) {
+      const k = age / ANIM.rippleMs;
+      ctx.beginPath();
+      ctx.arc(p.x, p.y, base * (1 + k * 1.6), 0, Math.PI * 2);
+      ctx.strokeStyle = COLORS.accent;
+      ctx.globalAlpha = (1 - k) * 0.7;
+      ctx.lineWidth = 2.5 * (1 - k) + 0.5;
+      ctx.stroke();
+      ctx.globalAlpha = 1;
+    }
     ctx.save();
     if (wood) {
       ctx.shadowColor = COLORS.accentGlow;
       ctx.shadowBlur = 20;
     }
     ctx.beginPath();
-    ctx.arc(p.x, p.y, r, 0, Math.PI * 2);
+    ctx.arc(p.x, p.y, base * swell, 0, Math.PI * 2);
     ctx.fillStyle = COLORS.accent;
     ctx.fill();
     ctx.restore();
 
     ctx.fillStyle = '#1a1a1a';
-    ctx.font = `700 ${Math.round(13 * clampScale(geo.scaleAt(e.fret)))}px system-ui, sans-serif`;
+    ctx.font = `700 ${Math.round(13 * markScale(geo, e.fret))}px system-ui, sans-serif`;
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
     ctx.fillText(labelFor(e, view, frame.lowestActiveMidi), p.x, p.y);
@@ -299,7 +359,7 @@ function paintTechniques(ctx: CanvasRenderingContext2D, e: NoteEvent, p: Pt, geo
 
   const peak = e.bendPoints?.reduce((m, b) => (Math.abs(b.semitones) > Math.abs(m) ? b.semitones : m), 0) ?? 0;
   if (peak) {
-    // Bend: an arrow pointing toward the higher pitch (up across the strings).
+    // Bend: an arrow toward the higher pitch (across the strings, toward string 1).
     const len = Math.min(44, 12 + Math.abs(peak) * 10);
     const dir = Math.sign(peak);
     const base = { x: p.x + up.x * offset, y: p.y + up.y * offset };
@@ -311,7 +371,6 @@ function paintTechniques(ctx: CanvasRenderingContext2D, e: NoteEvent, p: Pt, geo
     arrowHead(ctx, base, tip);
   }
   if (e.slide) {
-    // Slide: a short diagonal stroke along the neck, beside the note.
     const a = { x: p.x - along.x * 28 - up.x * 6, y: p.y - along.y * 28 - up.y * 6 };
     const b = { x: p.x - along.x * 10 + up.x * 6, y: p.y - along.y * 10 + up.y * 6 };
     ctx.beginPath();
@@ -320,7 +379,6 @@ function paintTechniques(ctx: CanvasRenderingContext2D, e: NoteEvent, p: Pt, geo
     ctx.stroke();
   }
   if (e.vibrato) {
-    // Vibrato: a small wave running along the string.
     ctx.beginPath();
     for (let i = 0; i <= 12; i++) {
       const t = (i - 6) * 1.6;
