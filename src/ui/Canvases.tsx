@@ -68,7 +68,7 @@ export function FretboardCanvas({
       if (!win.current) win.current = { start: 0, end: Math.min(view.visibleFrets, nFrets) };
       const target = targetWindow(view, nFrets, focus, win.current);
       win.current = stepEase(win.current, target);
-      drawFretboard(ctx, frame, { view, tuning: score.tuning, win: win.current, nFrets }, w, h);
+      drawFretboard(ctx, frame, { view, tuning: score.tuning, win: win.current, nFrets, idleS: performance.now() / 1000 }, w, h);
     },
     [score, view, clock, nFrets]
   );

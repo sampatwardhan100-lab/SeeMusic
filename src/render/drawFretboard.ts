@@ -19,6 +19,8 @@ export interface DrawOptions {
   tuning: number[];
   win: FretWindow;
   nFrets: number;
+  // Wall-clock seconds, used only for gentle idle motion that runs while paused.
+  idleS?: number;
 }
 
 export function modeOf(view: ViewState): Mode {
@@ -35,6 +37,7 @@ export function drawFretboard(
   height: number
 ) {
   const { view, tuning, win, nFrets } = opts;
+  const idleS = opts.idleS ?? 0;
   const geo = buildGeometry({
     width,
     height,
@@ -55,9 +58,9 @@ export function drawFretboard(
   paintFrets(ctx, geo, wood);
   paintInlays(ctx, geo, wood);
   paintFretNumbers(ctx, geo);
-  paintStrings(ctx, geo, wood, frame);
+  paintStrings(ctx, geo, wood, frame, idleS);
   if (geo.hasNut) paintOpenStrings(ctx, geo, tuning, view, wood);
-  paintGhosts(ctx, frame, geo, view);
+  paintGhosts(ctx, frame, geo, view, idleS);
   paintActive(ctx, frame, geo, view, wood);
   paintChord(ctx, frame.chord, width);
   ctx.restore();
@@ -221,7 +224,7 @@ function stringAmplitude(frame: FrameModel, s: number): number {
   return amp;
 }
 
-function paintStrings(ctx: CanvasRenderingContext2D, geo: Geometry, wood: boolean, frame: FrameModel) {
+function paintStrings(ctx: CanvasRenderingContext2D, geo: Geometry, wood: boolean, frame: FrameModel, idleS: number) {
   const cross = geo.upDir;
   const segs = 28;
   for (let s = 1; s <= geo.nStrings; s++) {
@@ -229,7 +232,8 @@ function paintStrings(ctx: CanvasRenderingContext2D, geo: Geometry, wood: boolea
     const b = geo.project(s, geo.fretEnd);
     const wound = s >= 4; // lower strings are wound on a core
     const width = (1.6 + (geo.nStrings - s) * 0.7) * (wood ? 1 : 0.85);
-    const amp = stringAmplitude(frame, s);
+    // Idle sway: a very small, slow drift so the neck never looks frozen.
+    const amp = stringAmplitude(frame, s) + 0.35 * Math.sin(idleS * 0.9 + s * 0.7);
     ctx.lineCap = 'round';
     ctx.strokeStyle = wood ? (wound ? COLORS.woundString : COLORS.string) : COLORS.flatString;
     ctx.lineWidth = width;
@@ -289,12 +293,12 @@ function labelFor(e: NoteEvent, view: ViewState, lowest: number | null): string 
   return interval === 0 ? 'R' : String(interval);
 }
 
-function paintGhosts(ctx: CanvasRenderingContext2D, frame: FrameModel, geo: Geometry, view: ViewState) {
+function paintGhosts(ctx: CanvasRenderingContext2D, frame: FrameModel, geo: Geometry, view: ViewState, idleS: number) {
   for (const g of frame.ghosts) {
     const p = geo.project(g.event.string, g.event.fret);
     const t = 1 - g.msUntil / view.lookaheadMs; // 0 far away, 1 due now
     // The ring breathes as the note approaches.
-    const breath = 1 + 0.08 * Math.sin(frame.tMs / 90 + g.event.startMs / 300);
+    const breath = 1 + 0.05 * Math.sin(idleS * 2.2 + g.event.startMs / 300);
     ctx.beginPath();
     ctx.arc(p.x, p.y, (12 + t * 4) * breath * markScale(geo, g.event.fret), 0, Math.PI * 2);
     ctx.strokeStyle = COLORS.ghost;
