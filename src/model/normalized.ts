@@ -66,8 +66,9 @@ export interface NormalizedScore {
 }
 
 export interface ViewState {
-  orientation: 'landscape' | 'portrait';
-  perspective: 'player' | 'viewer';
+  orientation: 'landscape' | 'portrait' | 'perspective';
+  style: 'wood' | 'flat';
+  perspective: 'player' | 'viewer'; // which side of the neck the player sits on
   labels: 'name' | 'interval' | 'fret';
   lookaheadMs: number;
   aspect: '16:9' | '9:16';
@@ -75,6 +76,7 @@ export interface ViewState {
 
 export const DEFAULT_VIEW: ViewState = {
   orientation: 'landscape',
+  style: 'wood',
   perspective: 'player',
   labels: 'fret',
   lookaheadMs: 600,

@@ -3,7 +3,7 @@
 import type { FrameModel } from '../engine/renderFrame';
 import { TAB_AHEAD_MS, TAB_BEHIND_MS } from '../engine/renderFrame';
 import type { NoteEvent } from '../model/normalized';
-import { COLORS } from './draw2d';
+import { COLORS } from './theme';
 
 export function drawTabStrip(
   ctx: CanvasRenderingContext2D,

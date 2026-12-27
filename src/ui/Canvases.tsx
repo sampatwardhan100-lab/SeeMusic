@@ -3,7 +3,7 @@ import type { Clock } from '../engine/clock';
 import { renderFrame } from '../engine/renderFrame';
 import type { NormalizedScore, ViewState } from '../model/normalized';
 import { maxFretOf } from '../model/score';
-import { drawFretboard } from '../render/draw2d';
+import { drawFretboard } from '../render/drawFretboard';
 import { drawTabStrip } from '../render/drawTabStrip';
 
 // Each canvas runs its own animation-frame loop and reads the clock directly.

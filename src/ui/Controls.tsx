@@ -45,11 +45,21 @@ export function ViewControls({
         options={[
           { value: 'landscape', label: 'Horizontal' },
           { value: 'portrait', label: 'Vertical' },
+          { value: 'perspective', label: '3D' },
         ]}
         onChange={(orientation) => onChange({ orientation })}
       />
       <Segmented
-        label="Perspective"
+        label="Style"
+        value={view.style}
+        options={[
+          { value: 'wood', label: 'Wood' },
+          { value: 'flat', label: 'Flat' },
+        ]}
+        onChange={(style) => onChange({ style })}
+      />
+      <Segmented
+        label="Seat"
         value={view.perspective}
         options={[
           { value: 'player', label: 'Player' },
